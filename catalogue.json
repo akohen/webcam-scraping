@@ -1,0 +1,327 @@
+{
+  "catchment": "Guil (Queyras, Hautes-Alpes, FR)",
+  "surveyed": "2026-08-30",
+  "field_notes": {
+    "entry": "One entry per physical camera. Where several providers redistribute the same view, they are listed under `sources`, with `preferred: true` on the one to capture from.",
+    "online": "Checked 2026-08-30. bergfex serves a 264-byte 160x120 PNG placeholder when a camera is down; a real frame is a full-size JPEG.",
+    "temperature": "`published` is true only where a temperature reading was actually found on the viewing page. false means not found, which is not proof of absence - the newer Vision-Environnement players build their overlay in JavaScript, so a value may exist that a plain fetch does not reveal.",
+    "history": "`status` is one of: verified (fetched successfully), likely (strong evidence, not fetched), unknown.",
+    "coords": "From Vision-Environnement's own station list. null where no source published them - deliberately not guessed."
+  },
+  "webcams": [
+    {
+      "id": "saint-veran-centre-village",
+      "name": "Saint-Véran - Centre Village",
+      "location": {
+        "town": "Saint-Véran",
+        "valley": "Vallée des Aigues",
+        "lat": 44.700836,
+        "lon": 6.868571
+      },
+      "online": true,
+      "temperature": { "published": false },
+      "sources": [
+        {
+          "provider": "vision-environnement",
+          "preferred": true,
+          "why": "Upstream operator of this camera; bergfex redistributes the same view downscaled. Confirmed by comparing frames.",
+          "public_url": "https://www.vision-environnement.com/live/player/stveran0.php",
+          "current_frame": "https://s1.vision-environnement.com/live/modules/timelapse/capture/stveran.jpg",
+          "resolution": "3632x1632",
+          "timestamp_overlay": true,
+          "history": {
+            "status": "likely",
+            "type": "rolling 24h timelapse video, not individual frames",
+            "url": "https://s1.vision-environnement.com/live/modules/timelapse/timelapse/stveran.mp4",
+            "note": "Pattern verified for the La Chalp camera; not fetched for this one."
+          }
+        },
+        {
+          "provider": "bergfex",
+          "preferred": false,
+          "camera_id": "26204",
+          "public_url": "https://www.bergfex.fr/provence-alpes-cote-d-azur/langlaufen/vallee-des-aigues-molines-saint-veran/webcams/c26204/",
+          "current_frame": "https://images.bergfex.at/webcams/?id=26204&format=4",
+          "resolution": "1280x720",
+          "timestamp_overlay": true,
+          "history": {
+            "status": "verified",
+            "type": "individual frames, rolling ~200-day window",
+            "index_url": "https://images.bergfex.at/ajax/webcamsarchive/?id=26204&date=YYYY-MM-DD&size=6",
+            "note": "Returns JSON [{hour,min,filetime,src}]; src is a direct JPEG. Cadence degrades with age: 15-min for ~6 days, hourly to ~5 months, then 2-hourly. Daylight only."
+          }
+        },
+        {
+          "provider": "youtube",
+          "preferred": false,
+          "public_url": "https://www.youtube.com/watch?v=hoN9su9T-G4",
+          "current_frame": null,
+          "history": { "status": "unknown" },
+          "note": "Live stream of the same camera, published by Vision-Environnement. Frame extraction would need yt-dlp/ffmpeg; the capture JPEG above is simpler."
+        }
+      ]
+    },
+    {
+      "id": "saint-veran-la-chalp",
+      "name": "Saint-Véran - La Chalp",
+      "location": {
+        "town": "Saint-Véran",
+        "valley": "Vallée des Aigues",
+        "lat": 44.7115,
+        "lon": 6.8477
+      },
+      "online": true,
+      "temperature": {
+        "published": true,
+        "via": "stream4weather overlay on the Vision-Environnement player",
+        "station_code": "05157"
+      },
+      "sources": [
+        {
+          "provider": "vision-environnement",
+          "preferred": true,
+          "why": "Upstream operator, highest resolution.",
+          "public_url": "https://vision-environnement.com/live/player/lachalpsv0.php",
+          "current_frame": "https://s1.vision-environnement.com/live/modules/timelapse/capture/lachalpsv.jpg",
+          "resolution": "3632x1632",
+          "timestamp_overlay": true,
+          "history": {
+            "status": "verified",
+            "type": "rolling 24h timelapse video, not individual frames",
+            "url": "https://s1.vision-environnement.com/live/modules/timelapse/timelapse/lachalpsv.mp4"
+          }
+        },
+        {
+          "provider": "bergfex",
+          "preferred": false,
+          "camera_id": "26205",
+          "public_url": "https://www.bergfex.fr/provence-alpes-cote-d-azur/langlaufen/vallee-des-aigues-molines-saint-veran/webcams/c26205/",
+          "current_frame": "https://images.bergfex.at/webcams/?id=26205&format=4",
+          "resolution": "1280x720",
+          "timestamp_overlay": true,
+          "history": {
+            "status": "verified",
+            "type": "individual frames, rolling ~200-day window",
+            "index_url": "https://images.bergfex.at/ajax/webcamsarchive/?id=26205&date=YYYY-MM-DD&size=6"
+          }
+        }
+      ]
+    },
+    {
+      "id": "arvieux-espace-nordique",
+      "name": "Arvieux - Espace Nordique",
+      "location": {
+        "town": "Arvieux",
+        "valley": "Combe du Queyras / Izoard",
+        "lat": 44.7955,
+        "lon": 6.7233
+      },
+      "online": true,
+      "temperature": { "published": false },
+      "sources": [
+        {
+          "provider": "vision-environnement",
+          "preferred": true,
+          "why": "Upstream operator, highest resolution.",
+          "public_url": "https://vision-environnement.com/live/player/arvieux0.php",
+          "current_frame": "https://s1.vision-environnement.com/live/modules/timelapse/capture/arvieux.jpg",
+          "resolution": "3632x1632",
+          "timestamp_overlay": true,
+          "history": {
+            "status": "likely",
+            "type": "rolling 24h timelapse video",
+            "url": "https://s1.vision-environnement.com/live/modules/timelapse/timelapse/arvieux.mp4",
+            "note": "Pattern not fetched for this camera."
+          }
+        },
+        {
+          "provider": "bergfex",
+          "preferred": false,
+          "camera_id": "26203",
+          "public_url": "https://www.bergfex.fr/provence-alpes-cote-d-azur/langlaufen/arvieux-vallee-de-l-izoard/webcams/c26203/",
+          "current_frame": "https://images.bergfex.at/webcams/?id=26203&format=4",
+          "resolution": "1280x720",
+          "timestamp_overlay": true,
+          "history": {
+            "status": "verified",
+            "type": "individual frames, rolling ~200-day window",
+            "index_url": "https://images.bergfex.at/ajax/webcamsarchive/?id=26203&date=YYYY-MM-DD&size=6"
+          }
+        },
+        {
+          "provider": "neos360",
+          "preferred": false,
+          "public_url": "https://live.neos360.com/queyras/arvieux",
+          "current_frame": null,
+          "history": {
+            "status": "likely",
+            "type": "date-addressable archive",
+            "url": null,
+            "note": "The embed loads a datepicker/calendar widget, which implies browsable history. Page is JavaScript-driven; no image or API endpoint found in the served HTML. Would need browser-level inspection."
+          }
+        }
+      ]
+    },
+    {
+      "id": "ceillac-espace-nordique",
+      "name": "Ceillac - Espace Nordique / Stade de biathlon",
+      "location": {
+        "town": "Ceillac",
+        "valley": "Vallée du Cristillan",
+        "lat": 44.659,
+        "lon": 6.7684
+      },
+      "online": true,
+      "temperature": {
+        "published": true,
+        "via": "stream4weather overlay on the Vision-Environnement player",
+        "station_code": "05026"
+      },
+      "sources": [
+        {
+          "provider": "vision-environnement",
+          "preferred": true,
+          "why": "Upstream operator, highest resolution.",
+          "public_url": "https://vision-environnement.com/live/player/webcams-paris/ceillac0.php",
+          "current_frame": "https://s1.vision-environnement.com/live/modules/timelapse/capture/ceillac.jpg",
+          "resolution": "3632x1632",
+          "timestamp_overlay": true,
+          "history": {
+            "status": "likely",
+            "type": "rolling 24h timelapse video",
+            "url": "https://s1.vision-environnement.com/live/modules/timelapse/timelapse/ceillac.mp4"
+          }
+        },
+        {
+          "provider": "bergfex",
+          "preferred": false,
+          "camera_id": "23677",
+          "public_url": "https://www.bergfex.fr/provence-alpes-cote-d-azur/langlaufen/ceillac-vallee-du-cristillan/webcams/c23677/",
+          "current_frame": "https://images.bergfex.at/webcams/?id=23677&format=4",
+          "resolution": "1280x720",
+          "history": {
+            "status": "verified",
+            "type": "individual frames, rolling ~200-day window",
+            "index_url": "https://images.bergfex.at/ajax/webcamsarchive/?id=23677&date=YYYY-MM-DD&size=6"
+          }
+        },
+        {
+          "provider": "viewsurf",
+          "preferred": false,
+          "public_url": "https://pv.viewsurf.com/394/HASF-21-Ceillac?i=MjU0ODo",
+          "current_frame": null,
+          "current_frame_pattern": "https://filmspv.viewsurf.com/<key>/4/2/media_<unix_epoch>.jpg",
+          "history": {
+            "status": "likely",
+            "note": "Frame URLs carry a Unix epoch, so history exists, but available epochs are irregular - hourly arithmetic returned a mix of 200s and 404s. Needs an index/API to enumerate valid timestamps; none found in the served HTML."
+          }
+        }
+      ]
+    },
+    {
+      "id": "abries-espace-nordique",
+      "name": "Abriès - Espace Nordique",
+      "location": {
+        "town": "Abriès-Ristolas",
+        "valley": "Haut Guil",
+        "lat": null,
+        "lon": null
+      },
+      "online": true,
+      "temperature": { "published": false },
+      "sources": [
+        {
+          "provider": "bergfex",
+          "preferred": true,
+          "why": "Only known source for this view.",
+          "camera_id": "23585",
+          "public_url": "https://www.bergfex.fr/provence-alpes-cote-d-azur/langlaufen/abries-ristolas-vallee-du-haut-guil/webcams/c23585/",
+          "current_frame": "https://images.bergfex.at/webcams/?id=23585&format=4",
+          "resolution": "1280x720",
+          "history": {
+            "status": "verified",
+            "type": "individual frames, rolling ~200-day window",
+            "index_url": "https://images.bergfex.at/ajax/webcamsarchive/?id=23585&date=YYYY-MM-DD&size=6"
+          }
+        }
+      ]
+    },
+    {
+      "id": "pont-de-lechalp",
+      "name": "Pont de l'Echalp",
+      "location": {
+        "town": "Abriès-Ristolas",
+        "valley": "Haut Guil",
+        "lat": null,
+        "lon": null
+      },
+      "online": true,
+      "temperature": { "published": false },
+      "sources": [
+        {
+          "provider": "bergfex",
+          "preferred": true,
+          "why": "Direct still URL; the Viewsurf feed needs an epoch resolved per fetch.",
+          "camera_id": "26200",
+          "public_url": "https://www.bergfex.fr/provence-alpes-cote-d-azur/langlaufen/abries-ristolas-vallee-du-haut-guil/webcams/c26200/",
+          "current_frame": "https://images.bergfex.at/webcams/?id=26200&format=4",
+          "resolution": "1280x720",
+          "history": {
+            "status": "verified",
+            "type": "individual frames, rolling ~200-day window",
+            "index_url": "https://images.bergfex.at/ajax/webcamsarchive/?id=26200&date=YYYY-MM-DD&size=6"
+          }
+        },
+        {
+          "provider": "viewsurf",
+          "preferred": false,
+          "public_url": "https://pv.viewsurf.com/390/Abries-Ristolas-L-Echalp?i=MjQ2NDo",
+          "current_frame": null,
+          "current_frame_pattern": "https://filmspv.viewsurf.com/hasf19/4/2/media_<unix_epoch>.jpg",
+          "resolution": "4934x959",
+          "history": {
+            "status": "likely",
+            "note": "Epoch-addressed frames; available timestamps are irregular and need an index to enumerate."
+          },
+          "note": "lequeyras.com embeds a second L'Echalp feed (i=MjUzNDp1bmRlZmluZWQ) which may be a different view at the same site - not confirmed."
+        }
+      ]
+    },
+    {
+      "id": "aiguilles",
+      "name": "Aiguilles",
+      "location": {
+        "town": "Aiguilles",
+        "valley": "Guil",
+        "lat": null,
+        "lon": null
+      },
+      "online": false,
+      "temperature": { "published": false },
+      "note": "Offline as of 2026-08-30 - serves the bergfex placeholder PNG. Likely seasonal; expected back for ski season.",
+      "sources": [
+        {
+          "provider": "bergfex",
+          "preferred": true,
+          "why": "Only known source for this view.",
+          "camera_id": "11373",
+          "public_url": "https://www.bergfex.fr/provence-alpes-cote-d-azur/langlaufen/abries-ristolas-vallee-du-haut-guil/webcams/c11373/",
+          "current_frame": "https://images.bergfex.at/webcams/?id=11373&format=4",
+          "resolution": "1280x720",
+          "history": {
+            "status": "unknown",
+            "index_url": "https://images.bergfex.at/ajax/webcamsarchive/?id=11373&date=YYYY-MM-DD&size=6",
+            "note": "No frames today; archive depth not established while the camera is down."
+          }
+        }
+      ]
+    }
+  ],
+  "aggregator_pages": [
+    {
+      "name": "lequeyras.com webcams",
+      "url": "https://lequeyras.com/webcams/",
+      "note": "Not a source - embeds Vision-Environnement, Viewsurf and Neos360 feeds. Useful as a discovery page for this catchment."
+    }
+  ]
+}
