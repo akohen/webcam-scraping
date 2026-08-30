@@ -1,26 +1,30 @@
 #!/usr/bin/env python3
-"""Backfill historic webcam frames from the bergfex archive.
+"""Sample historic frames from the bergfex archive, one per week per camera.
 
-BROKEN: webcams.json was removed in favour of catalogue.json, which has a
-different shape (one entry per physical camera, providers nested under
-`sources`). This script needs rewiring against it before it will run.
+Reads catalogue.json, takes every camera with a bergfex source, and for each
+target day (Mondays by default) downloads the archived frame closest to a
+target hour (noon by default).
 
+bergfex is the only source in the catalogue with a frame-level archive. Its
+window is a rolling ~200 days and the depth differs per camera, so how much
+of a past season is reachable depends on when you run this - see the coverage
+report it writes.
 
-bergfex keeps a rolling ~200-day archive per webcam, exposed as a JSON index
-at images.bergfex.at/ajax/webcamsarchive/. Resolution degrades with age
-(15-minute for the last ~week, hourly for ~5 months, then 2-hourly), and
-anything older than ~200 days is dropped entirely.
+Availability is deliberately probed day by day rather than binary-searched
+for an earliest date: cameras can go dark mid-window (Abriès and Pont de
+l'Echalp both have a ~1 month outage in May 2026), so "available on date X"
+does not imply available afterwards.
 
-This walks back day by day, saves each archived frame into the same layout
-the live scraper uses (data/<slug>/<YYYY-MM-DD>/<HH-MM-SS>Z.jpg), and skips
-files already on disk so it can be re-run/resumed safely.
+A day with no frame is recorded as missing, never inferred to mean anything
+about conditions - a camera being off is an equipment fact, not an
+observation.
 
 Usage:
-    python backfill.py                  # full available window, all cameras
-    python backfill.py --days 30        # only the last 30 days
+    python backfill.py                                  # winter 2025-26, Mondays at noon
     python backfill.py --start 2026-02-01 --end 2026-04-30
-    python backfill.py --slug saint-veran-vallee-aigues
-    python backfill.py --dry-run        # count what would be downloaded
+    python backfill.py --weekday sunday --hour 14
+    python backfill.py --camera ceillac-espace-nordique
+    python backfill.py --dry-run
 """
 import argparse
 import json
@@ -32,151 +36,184 @@ from pathlib import Path
 import requests
 
 ROOT = Path(__file__).parent
-CONFIG_PATH = ROOT / "webcams.json"
+CATALOGUE_PATH = ROOT / "catalogue.json"
 DATA_DIR = ROOT / "data"
 INDEX_URL = "https://images.bergfex.at/ajax/webcamsarchive/"
 USER_AGENT = "Mozilla/5.0 (compatible; webcam-scraper/1.0)"
 TIMEOUT = 30
+RETRIES = 3
+DELAY = 0.3
 # size=6 is the largest the archive offers (1280x720); 5 returns the same file.
 ARCHIVE_SIZE = 6
-# Be polite to the CDN: a short pause between requests.
-DELAY = 0.3
-# The archive window is ~200 days; go a bit past it and let empty days stop us.
-MAX_DAYS = 210
-# Consecutive empty days before we assume we've run past the archive window.
-EMPTY_STREAK_LIMIT = 5
+# Default season: the 2025-26 winter. Most of its early half is already past
+# the retention window, which the coverage report makes explicit.
+DEFAULT_START = "2025-12-01"
+DEFAULT_END = "2026-04-30"
+
+WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday",
+            "friday", "saturday", "sunday"]
 
 
-def load_webcams(slug=None):
-    with CONFIG_PATH.open(encoding="utf-8") as f:
-        cams = json.load(f)
-    if slug:
-        cams = [c for c in cams if c["slug"] == slug]
+def load_cameras(camera_id=None):
+    """Cameras from the catalogue that have a bergfex source."""
+    with CATALOGUE_PATH.open(encoding="utf-8") as f:
+        catalogue = json.load(f)
+
+    cams = []
+    for cam in catalogue["webcams"]:
+        source = next((s for s in cam["sources"] if s["provider"] == "bergfex"), None)
+        if source:
+            cams.append({"id": cam["id"], "name": cam["name"],
+                         "bergfex_id": source["camera_id"]})
+
+    if camera_id:
+        cams = [c for c in cams if c["id"] == camera_id]
         if not cams:
-            sys.exit(f"no webcam in webcams.json with slug {slug!r}")
+            sys.exit(f"no camera in catalogue.json with id {camera_id!r} "
+                     "(or it has no bergfex source)")
     return cams
 
 
-def archive_id(cam):
-    """The numeric bergfex webcam id, taken from the camera's image URL."""
-    if "archive_id" in cam:
-        return cam["archive_id"]
-    url = cam.get("url", "")
-    if "id=" in url:
-        return url.split("id=")[1].split("&")[0]
-    return None
+def fetch_index(session, bergfex_id, day):
+    """Archive index for one camera-day. [] if the camera has nothing that day."""
+    for attempt in range(RETRIES):
+        try:
+            resp = session.get(
+                INDEX_URL,
+                params={"id": bergfex_id, "date": day.isoformat(),
+                        "size": ARCHIVE_SIZE},
+                timeout=TIMEOUT,
+            )
+            # A camera with no archive at all 404s rather than returning an
+            # empty list (Aiguilles does this). That is a real answer, not a
+            # transient failure, so take it at face value and don't retry.
+            if resp.status_code == 404:
+                return []
+            resp.raise_for_status()
+            if not resp.text.strip():
+                return []
+            return resp.json() or []
+        except (requests.RequestException, ValueError):
+            if attempt == RETRIES - 1:
+                raise
+            time.sleep(1 + attempt)
+    return []
 
 
-def fetch_index(session, cam_id, day):
-    """Return the archive index for one camera-day, or [] if none exists."""
-    resp = session.get(
-        INDEX_URL,
-        params={"id": cam_id, "date": day.isoformat(), "size": ARCHIVE_SIZE},
-        timeout=TIMEOUT,
-    )
-    resp.raise_for_status()
-    entries = resp.json()
-    return entries or []
+def closest_to_hour(entries, hour):
+    """The entry nearest a target hour. Archive cadence is coarse when old
+    (2-hourly beyond ~5 months), so an exact noon frame is not guaranteed."""
+    target = hour * 60
+    return min(entries, key=lambda e: abs(e["hour"] * 60 + e["min"] - target))
 
 
-def backfill_day(session, slug, cam_id, day, dry_run):
-    """Download every archived frame for one camera-day. Returns (saved, skipped)."""
+def target_days(start, end, weekday):
+    """Every matching weekday in [start, end], oldest first."""
+    day = start + timedelta(days=(weekday - start.weekday()) % 7)
+    while day <= end:
+        yield day
+        day += timedelta(days=7)
+
+
+def sample_day(session, cam, day, hour, dry_run):
+    """Fetch one camera-day. Returns a coverage record."""
+    record = {"date": day.isoformat(), "status": None}
+
     try:
-        entries = fetch_index(session, cam_id, day)
+        entries = fetch_index(session, cam["bergfex_id"], day)
     except (requests.RequestException, ValueError) as exc:
-        print(f"[{slug}] {day} index failed: {exc}", file=sys.stderr)
-        return 0, 0
+        record.update(status="error", detail=str(exc))
+        return record
 
     if not entries:
-        return 0, 0
+        # Either outside the retention window or the camera was off. The
+        # archive does not distinguish the two, so neither do we.
+        record["status"] = "unavailable"
+        return record
 
-    day_dir = DATA_DIR / slug / day.isoformat()
-    saved = skipped = 0
+    entry = closest_to_hour(entries, hour)
+    stamp = f"{entry['hour']:02d}-{entry['min']:02d}-00"
+    out_path = DATA_DIR / cam["id"] / day.isoformat() / f"{stamp}Z.jpg"
+    record.update(time=f"{entry['hour']:02d}:{entry['min']:02d}",
+                  path=str(out_path.relative_to(ROOT)))
 
-    for entry in entries:
-        # Name frames by their archive slot, matching the live scraper's layout.
-        stamp = f"{entry['hour']:02d}-{entry['min']:02d}-00Z.jpg"
-        out_path = day_dir / stamp
-        if out_path.exists():
-            skipped += 1
-            continue
-        if dry_run:
-            saved += 1
-            continue
+    if out_path.exists():
+        record["status"] = "present"
+        return record
+    if dry_run:
+        record["status"] = "would-download"
+        return record
 
-        try:
-            img = session.get(entry["src"], timeout=TIMEOUT)
-            img.raise_for_status()
-        except requests.RequestException as exc:
-            print(f"[{slug}] {day} {stamp} download failed: {exc}", file=sys.stderr)
-            continue
+    try:
+        img = session.get(entry["src"], timeout=TIMEOUT)
+        img.raise_for_status()
+    except requests.RequestException as exc:
+        record.update(status="error", detail=str(exc))
+        return record
 
-        day_dir.mkdir(parents=True, exist_ok=True)
-        out_path.write_bytes(img.content)
-        saved += 1
-        time.sleep(DELAY)
-
-    return saved, skipped
-
-
-def daterange(start, end):
-    """Yield days from end back to start, newest first."""
-    day = end
-    while day >= start:
-        yield day
-        day -= timedelta(days=1)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(img.content)
+    record.update(status="downloaded", bytes=len(img.content))
+    time.sleep(DELAY)
+    return record
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--days", type=int,
-                    help=f"how many days back to go (default: up to {MAX_DAYS})")
-    ap.add_argument("--start", help="earliest date to fetch, YYYY-MM-DD")
-    ap.add_argument("--end", help="latest date to fetch, YYYY-MM-DD (default: today)")
-    ap.add_argument("--slug", help="only backfill this one camera")
-    ap.add_argument("--dry-run", action="store_true",
-                    help="report what would be downloaded without saving")
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--start", default=DEFAULT_START, help="YYYY-MM-DD")
+    ap.add_argument("--end", default=DEFAULT_END, help="YYYY-MM-DD")
+    ap.add_argument("--weekday", default="monday", choices=WEEKDAYS)
+    ap.add_argument("--hour", type=int, default=12,
+                    help="target hour, local camera time (default 12)")
+    ap.add_argument("--camera", help="only this catalogue id")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--report", default="coverage.json",
+                    help="where to write the coverage report")
     args = ap.parse_args()
 
-    end = date.fromisoformat(args.end) if args.end else datetime.now().date()
-    if args.start:
-        start = date.fromisoformat(args.start)
-    else:
-        start = end - timedelta(days=(args.days or MAX_DAYS) - 1)
+    start = date.fromisoformat(args.start)
+    end = date.fromisoformat(args.end)
+    if start > end:
+        sys.exit("--start must be on or before --end")
+    weekday = WEEKDAYS.index(args.weekday)
 
-    cams = load_webcams(args.slug)
+    cams = load_cameras(args.camera)
+    days = list(target_days(start, end, weekday))
+    print(f"{len(cams)} cameras x {len(days)} {args.weekday}s "
+          f"({start} .. {end}), target {args.hour:02d}:00")
+
     session = requests.Session()
     session.headers["User-Agent"] = USER_AGENT
+    coverage = {}
 
     for cam in cams:
-        slug = cam["slug"]
-        cam_id = archive_id(cam)
-        if not cam_id:
-            print(f"[{slug}] no archive id, skipping", file=sys.stderr)
-            continue
+        records = [sample_day(session, cam, d, args.hour, args.dry_run)
+                   for d in days]
+        coverage[cam["id"]] = records
 
-        print(f"[{slug}] backfilling {start} .. {end}")
-        total_saved = total_skipped = empty_streak = 0
+        got = [r for r in records
+               if r["status"] in ("downloaded", "present", "would-download")]
+        counts = {}
+        for r in records:
+            counts[r["status"]] = counts.get(r["status"], 0) + 1
+        summary = ", ".join(f"{v} {k}" for k, v in sorted(counts.items()))
+        span = f"{got[0]['date']} .. {got[-1]['date']}" if got else "nothing available"
+        print(f"  {cam['name'][:38]:<38} {summary}")
+        print(f"  {'':<38} covered: {span}")
 
-        for day in daterange(start, end):
-            saved, skipped = backfill_day(session, slug, cam_id, day, args.dry_run)
-            total_saved += saved
-            total_skipped += skipped
-
-            if saved == 0 and skipped == 0:
-                empty_streak += 1
-                if empty_streak >= EMPTY_STREAK_LIMIT:
-                    print(f"[{slug}] {empty_streak} empty days at {day}, "
-                          "past the archive window - stopping")
-                    break
-            else:
-                empty_streak = 0
-                print(f"[{slug}] {day}: {saved} saved, {skipped} already present")
-
-        verb = "would download" if args.dry_run else "downloaded"
-        print(f"[{slug}] done - {verb} {total_saved}, "
-              f"{total_skipped} already on disk")
+    report = {
+        "generated": datetime.now().isoformat(timespec="seconds"),
+        "range": {"start": start.isoformat(), "end": end.isoformat()},
+        "weekday": args.weekday,
+        "target_hour": args.hour,
+        "note": "status 'unavailable' means the archive held no frame that day - "
+                "either outside the retention window or the camera was off. It "
+                "carries no information about conditions.",
+        "cameras": coverage,
+    }
+    (ROOT / args.report).write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print(f"\ncoverage report: {args.report}")
 
 
 if __name__ == "__main__":
