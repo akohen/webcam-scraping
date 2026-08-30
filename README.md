@@ -1,7 +1,12 @@
 # webcam-scraping
 
-Collects snapshots from mountain webcams in the **Guil catchment** (Queyras,
-Hautes-Alpes, France), to analyze for snow / no-snow at points in time.
+Collects snapshots from mountain webcams in the **Guil** catchment (Queyras,
+Hautes-Alpes, France), with the **Gyronde** catchment planned as a second,
+separate addition, to analyze for snow / no-snow at points in time.
+
+Target cadence is **one picture per hour per webcam**. The outputs — webcam
+metadata, per-picture metadata, and the images themselves — feed a downstream
+computer-vision model that is out of scope for this project.
 
 Live capture needs to be running from **2026-09-01**.
 
@@ -12,7 +17,8 @@ images. History is a nice-to-have, not a requirement.
 
 | | |
 | --- | --- |
-| Camera catalogue | complete — 7 physical cameras, 15 feeds, 6 online |
+| Camera catalogue | complete for Guil — 7 physical cameras, 15 feeds, 6 online |
+| Gyronde catalogue | not started — geographic scope not yet decided |
 | Winter 2025-26 sample | fetched — 74 images, weekly at noon |
 | Live hourly capture | **not working** — `fetch_webcams.py` needs rewiring |
 | Scheduling | not set up |
@@ -27,17 +33,29 @@ python3 -m venv .venv
 .venv/bin/python backfill.py                # weekly winter sample
 ```
 
-## The catchment
+## The catchments
+
+Each catchment is scoped and catalogued independently — the images within one
+catchment must be comparable observations of the same snowpack, but the two
+catchments are not merged into one region.
+
+### Guil
 
 The **Guil catchment** — everything draining into the Guil river, from its
 source near Mont Viso down to the confluence at Mont-Dauphin. Covers
 Saint-Véran and Molines (via the Aigues), Arvieux, Ceillac (via the
 Cristillan), Abriès-Ristolas and Aiguilles.
 
-Scope is deliberately one catchment, not the wider region: the images are
-meant to be comparable observations of the same snowpack. Ceillac sits at the
-edge — the Cristillan does join the Guil, but it may be worth excluding on
-snowpack grounds.
+Ceillac sits at the edge — the Cristillan does join the Guil, but it may be
+worth excluding on snowpack grounds.
+
+### Gyronde (planned)
+
+A second catchment, to be added later. **Geographic scope (which
+communes/valley it covers) is not yet decided** — don't discover or add
+Gyronde cameras until that's defined. Once scoped, it gets its own catalogue
+entries, image folder, and pictures.json files, following the same layout as
+Guil below — not a merge into the Guil catalogue.
 
 ## The camera catalogue
 
@@ -55,6 +73,13 @@ public viewing URL, current-frame URL, history pattern, online status. Every
 history claim carries a `status` — `verified` (actually fetched), `likely`
 (strong evidence, not fetched), `unknown` — so inference is not mistaken for
 fact.
+
+**Planned additions** (not yet in the file): a `catchment` field per webcam
+so Guil and Gyronde entries can coexist in one catalogue, and a
+`view_direction` field (compass bearing the camera points) — scraped/inferred
+from provider pages where published, `null` otherwise until supplied
+manually. `catalogue.json` remains the single source of truth for webcam
+metadata across both catchments; it is not split per catchment.
 
 ### Cameras
 
@@ -151,12 +176,50 @@ onset — is not recoverable from this source.
   skipping writes when byte-identical to the last saved image. This is the
   piece needed for 2026-09-01.
 
+### Cron cadence
+
+The main script is meant to run on a schedule (at least weekly, maybe twice a
+week). Rather than tracking a "last run" timestamp, it re-attempts every
+hourly slot inside a fixed **download window** (e.g. the last 15-30 days) and
+skips whatever is already on disk. No state file to persist or corrupt, and a
+missed or delayed run self-heals on the next one, since the window is
+comfortably larger than the cron gap. The window just needs to stay well
+within the shallowest archive retention in play — for a future source with a
+much shorter archive than bergfex's ~200 days, the window would need to
+respect that source's own retention, not just one global constant.
+
+For a source with an hourly-or-better archive (bergfex today), this window
+approach is sufficient — the run catches up on every hour retroactively. If a
+source only ever exposes its *current* live frame (no archive), the window
+approach cannot produce hourly data for it, since there's nothing to backfill
+from; the plan is to add a separate, more frequent poll (e.g. hourly) for
+just that source if/when one is added, rather than building that capability
+preemptively.
+
 ## Data
 
-Images: `data/<camera-id>/<YYYY-MM-DD>/<HH-MM-SS>Z.jpg`. Git-ignored.
+**Planned layout** (see Open decisions — the current tree predates this):
+one folder per catchment, one subfolder per webcam within it, containing both
+the images and that webcam's own `pictures.json`:
 
-Currently holds the winter 2025-26 weekly sample — 74 images, 13 MB, every one
-landing exactly on 12:00.
+```
+data/<catchment>/<webcam-id>/<YYYY-MM-DD>/<HH-MM-SS>Z.jpg
+data/<catchment>/<webcam-id>/pictures.json
+```
+
+`pictures.json` holds one record per picture for that webcam (date/time,
+filename, plus whatever extra fields the provider exposes — e.g. temperature
+— captured verbatim rather than forced into a fixed schema). It's kept
+per-webcam, not global, so the file doesn't grow unbounded as history
+accumulates across every camera.
+
+Images themselves stay git-ignored; `pictures.json` is tracked, same
+reasoning as `coverage.json` below — it's the only record of what was
+captured once the underlying image directory is ignored.
+
+Currently on disk (pre-dating the planned layout above): the winter 2025-26
+weekly sample — 74 images, 13 MB, every one landing exactly on 12:00, under
+the old flat `data/<camera-id>/...` path.
 
 | Cameras | Weeks | Covered |
 | --- | --- | --- |
@@ -198,6 +261,12 @@ on, is likely needed before the CV stage.
   etc.) is not set up.
 - **Storage** — images land on local disk under `data/`. May move to object
   storage depending on volume and where scheduling runs.
+- **Gyronde geographic scope** — which communes/valley it covers is not yet
+  decided; camera discovery for it hasn't started.
+- **`catalogue.json` schema migration** — adding `catchment` and
+  `view_direction` per webcam, and migrating existing entries to the new
+  `data/<catchment>/<webcam-id>/...` folder layout, is designed but not yet
+  implemented.
 
 ## Known issues
 
