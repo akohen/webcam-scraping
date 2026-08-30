@@ -1,1 +1,3 @@
 requests
+# not used by the scripts; for downscaling fetched images to inspect them
+pillow
