@@ -19,8 +19,8 @@ images. History is a nice-to-have, not a requirement.
 | --- | --- |
 | Camera catalogue | complete for Guil — 7 physical cameras, 15 feeds, 6 online |
 | Gyronde catalogue | not started — geographic scope not yet decided |
-| Winter 2025-26 sample | fetched — 74 images, weekly at noon |
-| Live hourly capture | **not working** — `fetch_webcams.py` needs rewiring |
+| Winter 2025-26 sample | fetched — 74 images, weekly at noon (old layout, frozen) |
+| Rolling hourly backfill | working — `backfill.py`'s default, ready for cron |
 | Scheduling | not set up |
 
 ## Quick start
@@ -30,7 +30,7 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 
 .venv/bin/python backfill.py --dry-run      # see what is reachable
-.venv/bin/python backfill.py                # weekly winter sample
+.venv/bin/python backfill.py                # rolling 15-day hourly backfill, all cameras
 ```
 
 ## The catchments
@@ -74,12 +74,14 @@ history claim carries a `status` — `verified` (actually fetched), `likely`
 (strong evidence, not fetched), `unknown` — so inference is not mistaken for
 fact.
 
-**Planned additions** (not yet in the file): a `catchment` field per webcam
-so Guil and Gyronde entries can coexist in one catalogue, and a
-`view_direction` field (compass bearing the camera points) — scraped/inferred
-from provider pages where published, `null` otherwise until supplied
-manually. `catalogue.json` remains the single source of truth for webcam
-metadata across both catchments; it is not split per catchment.
+Every webcam entry carries a `catchment` field (`"guil"` today) so Guil and
+Gyronde entries can coexist in one catalogue — `catalogue.json` is the single
+source of truth for webcam metadata across both catchments; it is not split
+per catchment.
+
+**Planned addition** (not yet in the file): a `view_direction` field
+(compass bearing the camera points) — scraped/inferred from provider pages
+where published, `null` otherwise until supplied manually.
 
 ### Cameras
 
@@ -160,33 +162,40 @@ onset — is not recoverable from this source.
 
 ## Scripts
 
-- **`backfill.py`** — working. Reads `catalogue.json`, samples one archived
-  frame per week per camera (Mondays at noon by default), writes a coverage
-  report. Resumable: skips files already on disk.
+- **`backfill.py`** — working, and the script the cron runs. Reads
+  `catalogue.json`, and by default backfills a rolling 15-day window,
+  attempting every daylight hour (05-21) per camera per day against the
+  bergfex archive, and writes one `pictures.json` per webcam. Resumable:
+  skips files already on disk, so re-running only fetches what's missing.
 
   ```bash
   .venv/bin/python backfill.py --dry-run
-  .venv/bin/python backfill.py --start 2026-02-01 --end 2026-04-30
-  .venv/bin/python backfill.py --weekday sunday --hour 14
+  .venv/bin/python backfill.py --window 30
   .venv/bin/python backfill.py --camera ceillac-espace-nordique
+
+  # one-off historical/weekly sampling (used to build the winter 2025-26 sample):
+  .venv/bin/python backfill.py --start 2025-12-01 --end 2026-04-30 --weekday monday --hour 12
   ```
 
-- **`fetch_webcams.py`** — **broken.** Still targets the removed flat
-  `webcams.json`. Intended to fetch each camera's current frame hourly,
-  skipping writes when byte-identical to the last saved image. This is the
-  piece needed for 2026-09-01.
+- **`fetch_webcams.py`** — **broken, and not currently needed.** Still
+  targets the removed flat `webcams.json`. It was meant to fetch each
+  camera's current frame hourly for sources with no archive, but every
+  camera currently in scope has a bergfex archive, so `backfill.py`'s window
+  approach already gets hourly coverage without it. Revisit only if a
+  live-frame-only source is added.
 
 ### Cron cadence
 
-The main script is meant to run on a schedule (at least weekly, maybe twice a
+The cron job runs `backfill.py` on a schedule (at least weekly, maybe twice a
 week). Rather than tracking a "last run" timestamp, it re-attempts every
-hourly slot inside a fixed **download window** (e.g. the last 15-30 days) and
-skips whatever is already on disk. No state file to persist or corrupt, and a
-missed or delayed run self-heals on the next one, since the window is
-comfortably larger than the cron gap. The window just needs to stay well
-within the shallowest archive retention in play — for a future source with a
-much shorter archive than bergfex's ~200 days, the window would need to
-respect that source's own retention, not just one global constant.
+daylight hourly slot inside a fixed **download window** (15 days by default,
+`--window` to change) and skips whatever is already on disk. No state file to
+persist or corrupt, and a missed or delayed run self-heals on the next one,
+since the window is comfortably larger than the cron gap. The window just
+needs to stay well within the shallowest archive retention in play — for a
+future source with a much shorter archive than bergfex's ~200 days, the
+window would need to respect that source's own retention, not just one
+global constant.
 
 For a source with an hourly-or-better archive (bergfex today), this window
 approach is sufficient — the run catches up on every hour retroactively. If a
@@ -198,28 +207,32 @@ preemptively.
 
 ## Data
 
-**Planned layout** (see Open decisions — the current tree predates this):
-one folder per catchment, one subfolder per webcam within it, containing both
-the images and that webcam's own `pictures.json`:
+`backfill.py` writes into one folder per catchment, one subfolder per webcam
+within it, containing both the images and that webcam's own `pictures.json`:
 
 ```
 data/<catchment>/<webcam-id>/<YYYY-MM-DD>/<HH-MM-SS>Z.jpg
 data/<catchment>/<webcam-id>/pictures.json
 ```
 
-`pictures.json` holds one record per picture for that webcam (date/time,
-filename, plus whatever extra fields the provider exposes — e.g. temperature
-— captured verbatim rather than forced into a fixed schema). It's kept
-per-webcam, not global, so the file doesn't grow unbounded as history
-accumulates across every camera.
+`pictures.json` holds one record per target hour attempted for that webcam —
+keyed by date then hour — with a `status` (`downloaded`, `present`,
+`unavailable`, `error`, or `would-download` under `--dry-run`) and, when a
+frame was found, the archive's actual capture time, its file path, and its
+size. Fields are whatever the provider exposes for that record, not forced
+into a fixed schema. It's kept per-webcam, not global, so the file doesn't
+grow unbounded as history accumulates across every camera. Each run only
+touches the date/hour keys inside its own window; older history from
+previous runs is preserved untouched.
 
-Images themselves stay git-ignored; `pictures.json` is tracked, same
-reasoning as `coverage.json` below — it's the only record of what was
-captured once the underlying image directory is ignored.
+Both the images and `pictures.json` are git-ignored — they're data, not
+code, same as everything else under `data/`.
 
-Currently on disk (pre-dating the planned layout above): the winter 2025-26
-weekly sample — 74 images, 13 MB, every one landing exactly on 12:00, under
-the old flat `data/<camera-id>/...` path.
+**Not migrated:** the pre-existing winter 2025-26 weekly sample — 74 images,
+13 MB, every one landing exactly on 12:00 — stays under the old flat
+`data/<camera-id>/...` path, produced by the old default of `backfill.py`
+before this change. It's a frozen historical artifact; `backfill.py` no
+longer produces or updates it.
 
 | Cameras | Weeks | Covered |
 | --- | --- | --- |
@@ -227,9 +240,9 @@ the old flat `data/<camera-id>/...` path.
 | Saint-Véran ×2, Arvieux, Pont de l'Echalp | 11 | 2026-02-16 → 04-27 |
 | Aiguilles | 0 | no archive |
 
-`coverage.json` records every camera-week and its status. It is tracked in
-git, because `data/` is ignored and it is otherwise the only record of what
-the archive did and did not hold.
+`coverage.json` records every camera-week and its status for that old
+sample. It's tracked in git (it predates the `pictures.json` design above)
+and is likewise frozen — no longer written by `backfill.py`.
 
 ## Data quality notes
 
@@ -249,24 +262,18 @@ on, is likely needed before the CV stage.
 
 ## Open decisions
 
-- **Scraper config** — whether `fetch_webcams.py` reads `catalogue.json`
-  directly (selecting online cameras and their preferred source) or keeps a
-  derived config. Leaning toward reading it directly: only seven cameras, and
-  a second file is what previously caused drift.
 - **Preferred source** — currently Vision-Environnement where available, as
   the upstream operator. Worth revisiting: resolution is not needed, and
   bergfex is the only source with a verified frame-level archive and a stable
   one-URL-per-fetch pattern.
-- **Scheduling** — how capture runs recurrently (local cron, GitHub Actions,
-  etc.) is not set up.
+- **Scheduling** — the cron itself (local cron, GitHub Actions, etc.) is not
+  set up; `backfill.py` is ready to be the command it runs.
 - **Storage** — images land on local disk under `data/`. May move to object
   storage depending on volume and where scheduling runs.
 - **Gyronde geographic scope** — which communes/valley it covers is not yet
   decided; camera discovery for it hasn't started.
-- **`catalogue.json` schema migration** — adding `catchment` and
-  `view_direction` per webcam, and migrating existing entries to the new
-  `data/<catchment>/<webcam-id>/...` folder layout, is designed but not yet
-  implemented.
+- **`view_direction`** — compass bearing per webcam, not yet added to
+  `catalogue.json`.
 
 ## Known issues
 

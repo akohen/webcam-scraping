@@ -11,6 +11,7 @@
   "webcams": [
     {
       "id": "saint-veran-centre-village",
+      "catchment": "guil",
       "name": "Saint-Véran - Centre Village",
       "location": {
         "town": "Saint-Véran",
@@ -63,6 +64,7 @@
     },
     {
       "id": "saint-veran-la-chalp",
+      "catchment": "guil",
       "name": "Saint-Véran - La Chalp",
       "location": {
         "town": "Saint-Véran",
@@ -109,6 +111,7 @@
     },
     {
       "id": "arvieux-espace-nordique",
+      "catchment": "guil",
       "name": "Arvieux - Espace Nordique",
       "location": {
         "town": "Arvieux",
@@ -164,6 +167,7 @@
     },
     {
       "id": "ceillac-espace-nordique",
+      "catchment": "guil",
       "name": "Ceillac - Espace Nordique / Stade de biathlon",
       "location": {
         "town": "Ceillac",
@@ -220,6 +224,7 @@
     },
     {
       "id": "abries-espace-nordique",
+      "catchment": "guil",
       "name": "Abriès - Espace Nordique",
       "location": {
         "town": "Abriès-Ristolas",
@@ -248,6 +253,7 @@
     },
     {
       "id": "pont-de-lechalp",
+      "catchment": "guil",
       "name": "Pont de l'Echalp",
       "location": {
         "town": "Abriès-Ristolas",
@@ -289,6 +295,7 @@
     },
     {
       "id": "aiguilles",
+      "catchment": "guil",
       "name": "Aiguilles",
       "location": {
         "town": "Aiguilles",
