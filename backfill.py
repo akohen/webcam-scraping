@@ -42,6 +42,7 @@ import sys
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import requests
 
@@ -55,6 +56,14 @@ RETRIES = 3
 DELAY = 0.3
 # size=6 is the largest the archive offers (1280x720); 5 returns the same file.
 ARCHIVE_SIZE = 6
+# The archive's hour/min fields are a 15-minute grid label, not the real
+# capture time - entry["filetime"] (a Unix epoch) is bergfex's own receipt
+# timestamp, which is closer but still not exact: it can lag the time
+# actually burned into the image's overlay by a couple of minutes. There is
+# no source of the literal capture instant other than that overlay, which is
+# not otherwise exposed by the archive. Used only to render filetime in the
+# cameras' own local time for filenames/records.
+CAMERA_TZ = ZoneInfo("Europe/Paris")
 
 # Rolling backfill window: how many days back from today to (re-)attempt.
 DEFAULT_WINDOW_DAYS = 15
@@ -65,6 +74,12 @@ DAYLIGHT_END_HOUR = 21  # inclusive
 
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday",
             "friday", "saturday", "sunday"]
+
+# pictures.json only distinguishes whether a picture exists or not - whether
+# this run downloaded it or found it already present is scraper bookkeeping,
+# not something a consumer of the file needs. That distinction still shows
+# up in this run's console summary, from the pre-collapse status below.
+STATUS_FOR_FILE = {"downloaded": "ok", "present": "ok", "would-download": "ok"}
 
 
 def load_cameras(camera_id=None):
@@ -165,9 +180,10 @@ def sample_hour(session, cam, day, hour, entries, dry_run):
         return {"status": "unavailable"}
 
     entry = closest_to_hour(entries, hour)
-    stamp = f"{entry['hour']:02d}-{entry['min']:02d}-00"
-    out_path = DATA_DIR / cam["catchment"] / cam["id"] / day.isoformat() / f"{stamp}Z.jpg"
-    record = {"time": f"{entry['hour']:02d}:{entry['min']:02d}",
+    capture_time = datetime.fromtimestamp(entry["filetime"], tz=CAMERA_TZ)
+    stamp = capture_time.strftime("%H-%M-%S")
+    out_path = DATA_DIR / cam["catchment"] / cam["id"] / day.isoformat() / f"{stamp}.jpg"
+    record = {"archive_time": capture_time.isoformat(timespec="seconds"),
               "path": str(out_path.relative_to(ROOT))}
 
     if out_path.exists():
@@ -243,8 +259,11 @@ def main():
                     record = {"status": "error", "detail": day_error}
                 else:
                     record = sample_hour(session, cam, day, hour, entries, args.dry_run)
-                day_records[f"{hour:02d}"] = record
                 counts[record["status"]] = counts.get(record["status"], 0) + 1
+
+                file_record = dict(record)
+                file_record["status"] = STATUS_FOR_FILE.get(record["status"], record["status"])
+                day_records[f"{hour:02d}"] = file_record
 
         if not args.dry_run:
             write_pictures(cam, pictures)

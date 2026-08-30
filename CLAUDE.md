@@ -66,6 +66,14 @@ another; measure per camera.
 
 **bergfex `size` param** tops out at 6. `size=5` returns the identical file.
 
+**bergfex archive timestamps are approximate.** `hour`/`min` is a 15-minute
+grid label, not a measurement. `filetime` (what `backfill.py` uses for
+filenames/`archive_time`) is bergfex's receipt timestamp — closer, but still
+measured a ~2m48s gap against a frame's own burned-in overlay in one
+spot-check. The literal capture instant is only in that overlay, which the
+archive doesn't expose and this project doesn't OCR. Don't claim more
+precision than a few minutes.
+
 **Vision-Environnement current frame** is not on the player page you would
 expect — it is
 `https://s1.vision-environnement.com/live/modules/timelapse/capture/<id>.jpg`.

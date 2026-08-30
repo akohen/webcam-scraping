@@ -136,7 +136,23 @@ Cadence degrades with age:
 | ~7d to ~5 mo | hourly | ~17 |
 | ~5 mo to ~200d | 2-hourly | ~6 |
 
-Daylight only (roughly 05:00-21:00, narrower in winter).
+Daylight only (roughly 05:00-21:00, narrower in winter). Entries always sit
+on a fixed `:00/:15/:30/:45` grid, so `backfill.py`'s hourly targets almost
+always land exactly on a grid entry — except the last daylight hour of the
+day, whose closest available entry can be up to 15 minutes short if the
+archive's window ends before the next grid point (e.g. sunset falls between
+`20:45` and `21:00`). That's expected, not a bug.
+
+### Recorded time is approximate
+
+`hour`/`min` is a grid *label*, not a measurement. `filetime` (used for
+`backfill.py`'s filenames and `archive_time`) is bergfex's own receipt
+timestamp, which is closer to the truth but still not exact — spot-checked
+against a frame's own burned-in overlay, `filetime` read ~19:01:11 while the
+overlay read 19:03:59, a ~2m48s gap. The literal capture instant is only
+available by reading that overlay, which the archive doesn't expose and this
+project doesn't OCR (that'd belong in the downstream CV stage, not here).
+Treat recorded times as accurate to within a few minutes, not exact.
 
 ### Retention is per-camera, and not continuous
 
@@ -211,18 +227,27 @@ preemptively.
 within it, containing both the images and that webcam's own `pictures.json`:
 
 ```
-data/<catchment>/<webcam-id>/<YYYY-MM-DD>/<HH-MM-SS>Z.jpg
+data/<catchment>/<webcam-id>/<YYYY-MM-DD>/<HH-MM-SS>.jpg
 data/<catchment>/<webcam-id>/pictures.json
 ```
 
+The filename and `pictures.json`'s `archive_time` are bergfex's own receipt
+timestamp (`filetime` in the archive index), in the camera's local time
+(`Europe/Paris`) — **not** the literal capture instant. That's only burned
+into the image's own overlay, which isn't otherwise exposed by the archive,
+and can be a couple of minutes later still (see the bergfex archive
+section's "Recorded time is approximate" note below).
+
 `pictures.json` holds one record per target hour attempted for that webcam —
-keyed by date then hour — with a `status` (`downloaded`, `present`,
-`unavailable`, `error`, or `would-download` under `--dry-run`) and, when a
-frame was found, the archive's actual capture time, its file path, and its
-size. Fields are whatever the provider exposes for that record, not forced
-into a fixed schema. It's kept per-webcam, not global, so the file doesn't
-grow unbounded as history accumulates across every camera. Each run only
-touches the date/hour keys inside its own window; older history from
+keyed by date then hour — with a `status` (`ok`, `unavailable`, or `error`)
+and, when a frame was found (`ok`), `archive_time`, its file path, and its
+size. Whether the picture was freshly downloaded or already present from a
+previous run is not recorded here — that's scraper bookkeeping, not
+something a consumer needs; it only shows up in the run's own console
+summary. Fields are whatever the provider exposes for that record, not
+forced into a fixed schema. It's kept per-webcam, not global, so the file
+doesn't grow unbounded as history accumulates across every camera. Each run
+only touches the date/hour keys inside its own window; older history from
 previous runs is preserved untouched.
 
 Both the images and `pictures.json` are git-ignored — they're data, not
